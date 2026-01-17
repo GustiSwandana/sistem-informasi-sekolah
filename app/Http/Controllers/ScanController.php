@@ -6,6 +6,7 @@ use App\Models\Attendance;
 use App\Models\Student;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Database\QueryException;
 
 class ScanController extends Controller
 {
@@ -45,13 +46,33 @@ class ScanController extends Controller
             ], Response::HTTP_OK);
         }
 
-        Attendance::create([
-            'student_id' => $student->id,
-            'attendance_date' => $today,
-            'status' => 'hadir',
-            'scanned_at' => now(),
-            'teacher_id' => optional($request->user())->id,
-        ]);
+        try {
+            $attendance = Attendance::updateOrCreate(
+                [
+                    'student_id' => $student->id,
+                    'attendance_date' => $today,
+                ],
+                [
+                    'status' => 'hadir',
+                    'scanned_at' => now(),
+                    'teacher_id' => optional($request->user())->id,
+                ]
+            );
+        } catch (QueryException $exception) {
+            return $this->jsonResponse([
+                'status' => 'info',
+                'message' => 'Siswa sudah absen hari ini.',
+                'student' => $this->studentPayload($student),
+            ], Response::HTTP_OK);
+        }
+
+        if (! $attendance->wasRecentlyCreated) {
+            return $this->jsonResponse([
+                'status' => 'info',
+                'message' => 'Siswa sudah absen hari ini.',
+                'student' => $this->studentPayload($student),
+            ], Response::HTTP_OK);
+        }
 
         return $this->jsonResponse([
             'status' => 'success',
@@ -81,11 +102,20 @@ class ScanController extends Controller
         }
 
         $today = now()->toDateString();
-        $attendance = Attendance::where('student_id', $student->id)
-            ->where('attendance_date', $today)
-            ->first();
-
-        if ($attendance) {
+        try {
+            $attendance = Attendance::updateOrCreate(
+                [
+                    'student_id' => $student->id,
+                    'attendance_date' => $today,
+                ],
+                [
+                    'status' => $validated['status'],
+                    'scanned_at' => now(),
+                    'teacher_id' => optional($request->user())->id,
+                    'notes' => $validated['notes'] ?? null,
+                ]
+            );
+        } catch (QueryException $exception) {
             return $this->jsonResponse([
                 'status' => 'info',
                 'message' => 'Siswa sudah absen hari ini.',
@@ -93,14 +123,13 @@ class ScanController extends Controller
             ], Response::HTTP_OK);
         }
 
-        Attendance::create([
-            'student_id' => $student->id,
-            'attendance_date' => $today,
-            'status' => $validated['status'],
-            'scanned_at' => now(),
-            'teacher_id' => optional($request->user())->id,
-            'notes' => $validated['notes'] ?? null,
-        ]);
+        if (! $attendance->wasRecentlyCreated) {
+            return $this->jsonResponse([
+                'status' => 'info',
+                'message' => 'Siswa sudah absen hari ini.',
+                'student' => $this->studentPayload($student),
+            ], Response::HTTP_OK);
+        }
 
         return $this->jsonResponse([
             'status' => 'success',

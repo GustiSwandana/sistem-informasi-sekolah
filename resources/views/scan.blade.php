@@ -101,7 +101,10 @@
         const manualNis = document.getElementById('manual_nis');
         const manualStatus = document.getElementById('manual_status');
         const manualNotes = document.getElementById('manual_notes');
+        const qrReader = document.getElementById('qr-reader');
         let qrScanner = null;
+        let lastValue = '';
+        let lastScanAt = 0;
 
         const beep = (success) => {
             const ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -230,43 +233,53 @@
         });
 
         startButton.addEventListener('click', async () => {
-            if (!window.Html5Qrcode) {
-                setStatus('error', 'Library QR belum termuat.');
+            if (!qrReader) {
+                setStatus('error', 'Area kamera tidak ditemukan. Refresh halaman.');
                 return;
             }
 
+            if (!window.Html5Qrcode) {
+                setStatus('error', 'Library QR belum siap. Refresh halaman.');
+                return;
+            }
+
+            setStatus('info', 'Meminta izin kamera...');
             startButton.disabled = true;
             stopButton.disabled = false;
 
-            qrScanner = new Html5Qrcode('qr-reader');
             try {
+                qrScanner = new Html5Qrcode('qr-reader');
                 await qrScanner.start(
                     { facingMode: 'environment' },
                     { fps: 10, qrbox: 250 },
                     (decodedText) => {
-                        submitBarcode(decodedText);
+                        const now = Date.now();
+                        if (decodedText && (decodedText !== lastValue || now - lastScanAt > 2000)) {
+                            lastValue = decodedText;
+                            lastScanAt = now;
+                            submitBarcode(decodedText);
+                        }
                     }
                 );
                 setStatus('info', 'Kamera aktif. Arahkan QR ke area scan.');
             } catch (error) {
-                setStatus('error', 'Gagal mengaktifkan kamera.');
+                const name = error && error.name ? error.name : 'UnknownError';
+                const message = error && error.message ? error.message : 'Tidak dapat mengakses kamera.';
+                setStatus('error', `Gagal mengaktifkan kamera: ${name}. ${message}`);
                 startButton.disabled = false;
                 stopButton.disabled = true;
             }
         });
 
         stopButton.addEventListener('click', async () => {
-            if (!qrScanner) {
-                return;
+            if (qrScanner) {
+                await qrScanner.stop();
+                await qrScanner.clear();
+                qrScanner = null;
             }
-
-            await qrScanner.stop();
-            await qrScanner.clear();
-            qrScanner = null;
             setStatus('info', 'Kamera dimatikan.');
             startButton.disabled = false;
             stopButton.disabled = true;
         });
     </script>
-    <script src="https://unpkg.com/html5-qrcode" defer></script>
 @endsection
